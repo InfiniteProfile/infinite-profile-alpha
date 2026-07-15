@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Infinite — Profile Directory</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<style>
+  :root{
+    --bg:#08090b;
+    --card:rgba(255,255,255,0.035);
+    --card-border:rgba(255,255,255,0.07);
+    --ink:#f2f2f4;
+    --ink-dim:#8a8a90;
+    --accent:#9fe8dc;
+    --accent-dim:rgba(159,232,220,0.35);
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-serif;
+    overflow:hidden;
+    height:100%;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* ambient grain + vignette, static, cheap */
+  .grain{
+    position:fixed; inset:0; pointer-events:none; z-index:40;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.028'/%3E%3C/svg%3E");
+    mix-blend-mode:overlay;
+  }
+  .vignette{
+    position:fixed; inset:0; pointer-events:none; z-index:39;
+    background:radial-gradient(ellipse at 50% 0%, transparent 0%, transparent 40%, rgba(0,0,0,0.55) 100%);
+  }
+  .brand-glow{
+    position:fixed; top:-30%; left:50%; transform:translateX(-50%);
+    width:900px; height:600px; pointer-events:none; z-index:0;
+    background:radial-gradient(ellipse, rgba(159,232,220,0.06), transparent 65%);
+  }
+  header{
+    position:relative; z-index:10;
+  }
+  .eyebrow{
+    letter-spacing:0.28em; font-size:11px; color:var(--ink-dim); font-weight:500;
+  }
+  .title-serif{
+    font-family:'Georgia', 'Iowan Old Style', serif;
+    font-style:italic;
+    letter-spacing:-0.01em;
+  }
+  #viewport-outer{
+    position:relative;
+    overflow-y:auto;
+    overflow-x:hidden;
+    scrollbar-width:thin;
+    scrollbar-color:rgba(255,255,255,0.15) transparent;
+  }
+  #viewport-outer::-webkit-scrollbar{ width:6px; }
+  #viewport-outer::-webkit-scrollbar-thumb{ background:rgba(255,255,255,0.14); border-radius:4px; }
+  #spacer{ position:relative; width:100%; }
+  #pool-layer{ position:absolute; top:0; left:0; width:100%; will-change:transform; }
+
+  .card{
+    position:absolute;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:18px;
+    background:
+      radial-gradient(320px circle at var(--mx,50%) var(--my,50%), var(--accent-dim), transparent 60%),
+      linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));
+    border:1px solid var(--card-border);
+    backdrop-filter:blur(14px) saturate(140%);
+    -webkit-backdrop-filter:blur(14px) saturate(140%);
+    box-shadow:0 1px 0 rgba(255,255,255,0.04) inset, 0 20px 40px -28px rgba(0,0,0,0.6);
+    cursor:default;
+    transition:border-color .35s ease, box-shadow .35s ease;
+    overflow:hidden;
+  }
+  .card:hover{
+    border-color:var(--accent-dim);
+    box-shadow:0 1px 0 rgba(255,255,255,0.06) inset, 0 24px 48px -24px rgba(0,0,0,0.7), 0 0 0 1px var(--accent-dim);
+  }
+  .card .name{
+    font-size:15px;
+    font-weight:500;
+    letter-spacing:0.01em;
+    color:var(--ink);
+    pointer-events:none;
+    transform:translateZ(0);
+  }
+  .card .idx{
+    position:absolute;
+    top:10px; left:14px;
+    font-size:10px;
+    color:var(--ink-dim);
+    letter-spacing:0.08em;
+    font-variant-numeric:tabular-nums;
+    opacity:0.55;
+    pointer-events:none;
+  }
+
+  .stat-pill{
+    font-variant-numeric:tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .card{ transition:none !important; }
+  }
+</style>
+</head>
+<body class="h-screen w-screen">
+
+<div class="brand-glow"></div>
+<div class="grain"></div>
+<div class="vignette"></div>
+
+<div class="relative z-10 flex flex-col h-full max-w-[1400px] mx-auto px-6 md:px-10">
+
+  <header class="pt-10 pb-6 flex items-end justify-between shrink-0">
+    <div>
+      <div class="eyebrow uppercase mb-3">InfiniteProfile — Directory</div>
+      <h1 class="title-serif text-[34px] md:text-[46px] leading-none text-[var(--ink)]">Every profile,<br class="hidden md:block"> one continuum.</h1>
+    </div>
+    <div class="text-right hidden sm:block">
+      <div class="stat-pill text-2xl font-light" id="rangeLabel">0 – 0</div>
+      <div class="text-xs text-[var(--ink-dim)] mt-1 tracking-wide">currently in view</div>
+    </div>
+  </header>
+
+  <div id="viewport-outer" class="grow rounded-t-[28px]">
+    <div id="spacer">
+      <div id="pool-layer"></div>
+    </div>
+  </div>
+
+  <footer class="py-3 shrink-0 flex items-center justify-between text-[11px] text-[var(--ink-dim)] tracking-wide">
+    <span>1,000,000 profiles · virtualized render</span>
+    <span class="opacity-60">scroll to traverse</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  const TOTAL = 1_000_000;
+  const ROW_HEIGHT = 118;
+  const GAP = 16;
+  const outer = document.getElementById('viewport-outer');
+  const spacer = document.getElementById('spacer');
+  const poolLayer = document.getElementById('pool-layer');
+  const rangeLabel = document.getElementById('rangeLabel');
+
+  let columns = 4;
+  let colWidth = 0;
+  let poolNodes = [];   // recycled DOM elements
+  let poolMeta = [];    // {index assigned to node, or -1}
+  let buffer = 2;       // extra rows above/below viewport
+  let lastFirstRow = -1;
+
+  function nameFor(i){ return 'Alpha' + (i + 1); }
+
+  function computeColumns(){
+    const w = outer.clientWidth;
+    if (w < 560) columns = 2;
+    else if (w < 820) columns = 3;
+    else if (w < 1100) columns = 4;
+    else columns = 5;
+    colWidth = (w - GAP * (columns - 1)) / columns;
+  }
+
+  function totalRows(){ return Math.ceil(TOTAL / columns); }
+
+  function layout(){
+    computeColumns();
+    spacer.style.height = (totalRows() * (ROW_HEIGHT + GAP)) + 'px';
+    buildPool();
+    render(true);
+  }
+
+  function buildPool(){
+    const visibleRows = Math.ceil(outer.clientHeight / (ROW_HEIGHT + GAP)) + buffer * 2;
+    const needed = visibleRows * columns;
+    // clear existing pool and rebuild fresh (cheap: happens only on resize)
+    poolLayer.innerHTML = '';
+    poolNodes = [];
+    poolMeta = [];
+    for (let i = 0; i < needed; i++){
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.innerHTML = '<span class="idx"></span><span class="name"></span>';
+      poolLayer.appendChild(el);
+      poolNodes.push(el);
+      poolMeta.push(-1);
+      attachMagnetic(el);
+    }
+    lastFirstRow = -1;
+  }
+
+  function attachMagnetic(el){
+    let raf = null;
+    el.addEventListener('mousemove', (e) => {
+      const r = el.getBoundingClientRect();
+      const mx = e.clientX - r.left, my = e.clientY - r.top;
+      el.style.setProperty('--mx', mx + 'px');
+      el.style.setProperty('--my', my + 'px');
+      const cx = mx - r.width / 2, cy = my - r.height / 2;
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        gsap.to(el, { x: cx * 0.06, y: cy * 0.10, duration: 0.5, ease: 'power3.out', overwrite: 'auto' });
+        const nameEl = el.querySelector('.name');
+        gsap.to(nameEl, { x: cx * 0.03, y: cy * 0.05, duration: 0.5, ease: 'power3.out', overwrite: 'auto' });
+      });
+    });
+    el.addEventListener('mouseleave', () => {
+      gsap.to(el, { x: 0, y: 0, duration: 0.7, ease: 'elastic.out(1, 0.5)' });
+      gsap.to(el.querySelector('.name'), { x: 0, y: 0, duration: 0.7, ease: 'elastic.out(1, 0.5)' });
+    });
+  }
+
+  function render(force){
+    const scrollTop = outer.scrollTop;
+    const rowHeightFull = ROW_HEIGHT + GAP;
+    const firstRow = Math.max(0, Math.floor(scrollTop / rowHeightFull) - buffer);
+
+    if (!force && firstRow === lastFirstRow) return;
+    lastFirstRow = firstRow;
+
+    poolLayer.style.transform = `translate3d(0, ${firstRow * rowHeightFull}px, 0)`;
+
+    const rowsInPool = Math.ceil(poolNodes.length / columns);
+    let firstVisibleIdx = null, lastVisibleIdx = null;
+    const viewStart = scrollTop;
+    const viewEnd = scrollTop + outer.clientHeight;
+
+    for (let r = 0; r < rowsInPool; r++){
+      const rowIndex = firstRow + r;
+      for (let c = 0; c < columns; c++){
+        const poolPos = r * columns + c;
+        if (poolPos >= poolNodes.length) continue;
+        const el = poolNodes[poolPos];
+        const dataIndex = rowIndex * columns + c;
+
+        if (dataIndex >= TOTAL){
+          el.style.visibility = 'hidden';
+          poolMeta[poolPos] = -1;
+          continue;
+        }
+        el.style.visibility = 'visible';
+        el.style.width = colWidth + 'px';
+        el.style.height = ROW_HEIGHT + 'px';
+        el.style.left = (c * (colWidth + GAP)) + 'px';
+        el.style.top = (r * rowHeightFull) + 'px';
+
+        const rowAbsTop = rowIndex * rowHeightFull;
+        if (rowAbsTop + ROW_HEIGHT >= viewStart && rowAbsTop <= viewEnd){
+          if (firstVisibleIdx === null) firstVisibleIdx = dataIndex;
+          lastVisibleIdx = dataIndex;
+        }
+
+        if (poolMeta[poolPos] !== dataIndex){
+          poolMeta[poolPos] = dataIndex;
+          el.querySelector('.name').textContent = nameFor(dataIndex);
+          el.querySelector('.idx').textContent = String(dataIndex + 1).padStart(6, '0');
+          gsap.killTweensOf(el);
+          gsap.fromTo(el,
+            { autoAlpha: 0, y: 14, scale: 0.97 },
+            { autoAlpha: 1, y: 0, scale: 1, duration: 0.55, ease: 'power3.out',
+              delay: Math.min(c, 4) * 0.03 }
+          );
+        }
+      }
+    }
+
+    if (firstVisibleIdx !== null){
+      rangeLabel.textContent = `${(firstVisibleIdx + 1).toLocaleString()} – ${(lastVisibleIdx + 1).toLocaleString()}`;
+    }
+  }
+
+  let ticking = false;
+  outer.addEventListener('scroll', () => {
+    if (!ticking){
+      ticking = true;
+      requestAnimationFrame(() => { render(false); ticking = false; });
+    }
+  }, { passive: true });
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(layout, 120);
+  });
+
+  layout();
+})();
+</script>
+</body>
+</html>
